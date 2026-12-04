@@ -1,0 +1,46 @@
+name: X feed to Discord
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"   # 5分おき（GitHub側の混雑で数分〜十数分遅れることがあります）
+  workflow_dispatch:        # Actions画面から手動実行もできる
+
+permissions:
+  contents: write           # state.json をコミットするため
+
+concurrency:
+  group: xfeed
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-actions.txt
+
+      - run: pip install -r requirements-actions.txt
+
+      - name: Check feeds and post
+        env:
+          SECRETS_JSON: ${{ toJSON(secrets) }}
+          LINK_DOMAIN: ${{ vars.LINK_DOMAIN }}
+          MAX_POSTS_PER_CHECK: ${{ vars.MAX_POSTS_PER_CHECK }}
+        run: python check.py
+
+      - name: Save state
+        if: always()
+        run: |
+          if [ -n "$(git status --porcelain state.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add state.json
+            git commit -m "Update seen tweets"
+            git push
+          fi
